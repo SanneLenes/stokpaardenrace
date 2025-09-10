@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stokpaardenrace – Inzetten & Doneren voor KiKa</title>
+  <style>
+    :root { --gap: 14px; --radius: 16px; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; background: #fafafa; color: #222; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px; }
+    header { text-align: center; margin-bottom: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap); }
+    .card { border: 1px solid #e5e7eb; border-radius: var(--radius); background: #fff; padding: 14px; cursor: pointer; transition: transform .08s ease, box-shadow .12s ease, border-color .12s ease; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,.06); }
+    .card.selected { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+    .name { font-weight: 700; margin: 8px 0 4px; }
+    .muted { color: #6b7280; font-size: 14px; }
+    form { margin-top: 18px; background: #fff; border: 1px solid #e5e7eb; border-radius: var(--radius); padding: 16px; }
+    label { display:block; font-weight:600; margin-top:10px; }
+    input[type="text"], input[type="email"] { width: 100%; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 10px; font-size: 16px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+    .actions { margin-top: 16px; display:flex; gap:10px; align-items:center; }
+    button { background:#2563eb; color:#fff; border:none; border-radius: 999px; padding:12px 18px; font-weight:700; font-size:16px; cursor:pointer; transition: filter .12s ease, transform .06s ease; }
+    button:hover { filter: brightness(1.05); }
+    button:active { transform: translateY(1px); }
+    .note { font-size: 14px; color:#374151; }
+    .error { color:#b91c1c; font-weight:600; }
+    footer { margin-top: 28px; text-align:center; font-size: 13px; color:#6b7280; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Inzetten op de Stokpaardenrace 🐴 – Steun KiKa</h1>
+      <p>Kies jouw winnaar, vul je voorspelde eindtijd in en doneer direct aan KiKa. Doneren verloopt 100% via de officiële KiKa-actiepagina.</p>
+    </header>
+
+    <!-- 8 deelnemers -->
+    <div id="participants" class="grid" role="list" aria-label="Deelnemers"></div>
+
+    <form id="betForm" novalidate>
+      <div class="row">
+        <div>
+          <label for="name">Naam</label>
+          <input id="name" name="name" type="text" placeholder="Jouw naam" required />
+        </div>
+        <div>
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" placeholder="jij@example.nl" required />
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="predictedTime">Voorspelde eindtijd (mm:ss)</label>
+          <input id="predictedTime" name="predictedTime" type="text" inputmode="numeric" placeholder="bijv. 01:37" pattern="^[0-5]\\d:[0-5]\\d$" required />
+          <div class="muted">Gebruik mm:ss (bijv. 01:37)</div>
+        </div>
+        <div>
+          <label>Gekozen deelnemer</label>
+          <div id="chosen" class="muted">Nog geen keuze</div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit">Doorgaan naar doneren</button>
+        <div id="msg" class="note">Je wordt na opslaan direct doorgestuurd naar KiKa.</div>
+      </div>
+      <div id="err" class="error" role="alert" style="display:none;"></div>
+      <!-- honeypot tegen spam -->
+      <input type="text" name="website" id="website" style="display:none" tabindex="-1" autocomplete="off" />
+    </form>
+
+    <footer>Organisatie: Anna Jansma & team • Donaties verlopen via KiKa</footer>
+  </div>
+
+  <script>
+    // 1) Vul dit in: Apps Script endpoint
+    const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbzob5R5WSrFsU0inEssb0GaG2sqgb8XBBE9s5BEX3qjaM-3iEN0KlOJVLSfMyo--ZQr3A/exec';
+
+    // 2) Vul dit in: de ENIGE KiKa-donatie link
+    const DONATION_URL_BASE = 'https://www.actievoorkika.nl/?search=&supporta%5Burl%5D=https%3A%2F%2Fsupporta.com%2Foht8%2Fywk9sfsyn4';
+
+    // Optioneel: stuur UTM-parameters mee voor eigen analytics
+    function buildDonationUrl(selectedId, selectedName) {
+      const url = new URL(DONATION_URL_BASE);
+      url.searchParams.set('utm_source', 'stokpaardenrace');
+      url.searchParams.set('utm_medium', 'vote');
+      url.searchParams.set('utm_campaign', selectedId); // of selectedName
+      url.searchParams.set('utm_content', 'webpage');
+      return url.toString();
+    }
+
+    // Deelnemerslijst (pas namen aan)
+    const participants = [
+      { id: 'anna-jansma',   name: 'Anna Jansma',    desc: 'Team Oranje' },
+      { id: 'deelnemer-2',   name: 'Deelnemer 2',    desc: '—' },
+      { id: 'deelnemer-3',   name: 'Deelnemer 3',    desc: '—' },
+      { id: 'deelnemer-4',   name: 'Deelnemer 4',    desc: '—' },
+      { id: 'deelnemer-5',   name: 'Deelnemer 5',    desc: '—' },
+      { id: 'deelnemer-6',   name: 'Deelnemer 6',    desc: '—' },
+      { id: 'deelnemer-7',   name: 'Deelnemer 7',    desc: '—' },
+      { id: 'deelnemer-8',   name: 'Deelnemer 8',    desc: '—' }
+    ];
+
+    const container = document.getElementById('participants');
+    const chosenEl = document.getElementById('chosen');
+    const errEl = document.getElementById('err');
+
+    let selected = null;
+
+    function renderParticipants() {
+      container.innerHTML = '';
+      participants.forEach(p => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'card';
+        card.setAttribute('role', 'listitem');
+        card.innerHTML = `<div class="name">${p.name}</div><div class="muted">${p.desc || ''}</div>`;
+        card.addEventListener('click', () => {
+          selected = p;
+          [...container.children].forEach(c => c.classList.remove('selected'));
+          card.classList.add('selected');
+          chosenEl.textContent = `${p.name}`;
+        });
+        container.appendChild(card);
+      });
+    }
+
+    renderParticipants();
+
+    async function postJSON(url, data) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      return res.json();
+    }
+
+    document.getElementById('betForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const predictedTime = document.getElementById('predictedTime').value.trim();
+      const honeypot = document.getElementById('website').value;
+
+      if (honeypot) return; // bot
+      if (!selected) {
+        errEl.textContent = 'Kies eerst een deelnemer.';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (!/^([0-5]\d:[0-5]\d)$/.test(predictedTime)) {
+        errEl.textContent = 'Voer een geldige tijd in als mm:ss (bijv. 01:37).';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (!name || !email) {
+        errEl.textContent = 'Naam en e‑mail zijn verplicht.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      try {
+        // 1) Log de inzet
+        await postJSON(SHEET_ENDPOINT, {
+          name,
+          email,
+          participant: selected.name,
+          participantId: selected.id,
+          predictedTime
+        });
+      } catch (e) {
+        // Niet blokkeren; we willen altijd door naar doneren
+        console.error('Log mislukt:', e);
+      }
+
+      // 2) Direct door naar de (enige) KiKa-donatiepagina met UTM’s
+      const donateUrl = buildDonationUrl(selected.id, selected.name);
+      window.location.href = donateUrl;
+    });
+  </script>
+</body>
+</html>
